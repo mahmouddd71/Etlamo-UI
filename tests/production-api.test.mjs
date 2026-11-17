@@ -1,0 +1,22 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {openDatabase} from '../server/database.mjs';
+import {client} from './client.mjs';
+import {loadRuntime} from '../server/runtime.mjs';
+const runtime=loadRuntime({NODE_ENV:'production',WEDDO_ALLOW_PRODUCTION:'true',WEDDO_HOST:'127.0.0.1',WEDDO_DB_PATH:'/tmp/weddo-test-runtime.sqlite',WEDDO_PUBLIC_ORIGINS:'https://weddo.example',WEDDO_MAIL_MODE:'resend',RESEND_API_KEY:'fake-key',WEDDO_MAIL_FROM:'hello@weddo.example'},'/app');
+const origin={host:'weddo.example',origin:'https://weddo.example'};
+test('production rejects demo endpoints, secures cookies and queues private email without preview links',async t=>{
+ const db=openDatabase(':memory:');t.after(()=>db.close());const user=client(db,runtime);
+ let result=await user.call('GET','/api/session',undefined,origin);assert.equal(result.data.isDemo,false);assert.match(result.headers['Set-Cookie'],/Secure/);
+ result=await user.call('POST','/api/auth/register',{email:'prod-fixture@example.test',password:'Fixture-password-2026',role:'customer'},origin);assert.equal(result.status,200);
+ assert.equal((await user.call('GET','/api/account/mail-preview',undefined,origin)).status,404);
+ assert.equal((await user.call('POST','/api/account/verification/request',{},origin)).data.delivery,'QUEUED');
+ assert.equal(db.prepare('SELECT count(*) AS n FROM mail_preview').get().n,0);
+ const mail=db.prepare('SELECT * FROM mail_outbox').get();assert.equal(mail.status,'PENDING');assert.ok(mail.text.includes('https://weddo.example/#/account/verify?token='));
+ assert.equal((await user.call('POST','/api/celebrations',{},origin)).data.error.code,'EMAIL_VERIFY_REQUIRED');
+ const verify=/token=([a-f0-9]{64})/.exec(mail.text)[1];assert.equal((await user.call('POST','/api/account/verification/confirm',{token:verify},origin)).status,200);
+ assert.equal(db.prepare('SELECT status FROM mail_outbox').get().status,'CANCELLED');
+ assert.equal((await user.call('POST','/api/account/verification/request',{}, {...origin,origin:'https://attacker.test','x-forwarded-host':'weddo.example'})).status,403);
+ assert.equal((await user.call('GET','/api/venues',undefined,origin)).data.items.length,0);
+ assert.equal((await user.call('POST','/api/requests/import',{items:[]},origin)).status,404);
+});

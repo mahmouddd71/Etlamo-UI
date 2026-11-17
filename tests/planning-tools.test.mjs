@@ -1,0 +1,23 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {validatePlan} from '../server/planning.mjs';
+import {ApiError} from '../server/api.mjs';
+import {planningItemFromForm,togglePlanningItem,scheduleEnd,scheduleOverlaps,budgetWorkspace,tasksWorkspace} from '../src/planning-tool-views.js';
+const form=values=>{const d=new FormData();for(const [k,v] of Object.entries(values))d.set(k,v);return d;};
+const empty=()=>({name:'Fixture',type:'wedding',date:'2027-12-12',guests:[],tables:[]});
+test('editing budget partial payments, task progress and schedule details survives server validation',()=>{
+ const expense=planningItemFromForm('expenses',form({title:'Food',amount:10000,paidAmount:2500}),{id:randomUUID()});
+ const task=planningItemFromForm('tasks',form({title:'Photographer',status:'progress',priority:'high',description:'Call vendor',due:'2027-12-01'}),{id:randomUUID()});
+ const schedule=planningItemFromForm('schedule',form({title:'Dinner',date:'2027-12-12',time:'23:30',duration:90,location:'Garden',notes:'Check allergies'}),{id:randomUUID()});
+ const plan=validatePlan({...empty(),expenses:[expense],tasks:[task],schedule:[schedule]},ApiError);
+ assert.equal(plan.expenses[0].paidAmount,2500);assert.equal(plan.tasks[0].status,'progress');assert.equal(plan.schedule[0].notes,'Check allergies');
+ assert.equal(togglePlanningItem('expenses',expense).paidAmount,10000);assert.equal(togglePlanningItem('tasks',task).status,'done');
+ assert.deepEqual(scheduleEnd(schedule),{date:'2027-12-13',time:'01:00'});
+ assert.equal(scheduleOverlaps([schedule,{...schedule,id:'next',date:'2027-12-13',time:'00:30'}]).get(schedule.id).length,1);
+ assert.match(budgetWorkspace({...plan,access:'OWNER'},'en',String),/Partly paid/);
+ assert.match(tasksWorkspace({...plan,access:'OWNER'},'en',String,'overdue','2027-12-02'),/Overdue/);
+ for(const patch of [{paidAmount:10001},{paidAmount:-1},{paid:true}])assert.throws(()=>validatePlan({...empty(),expenses:[{...expense,...patch}]},ApiError));
+ assert.throws(()=>validatePlan({...empty(),tasks:[{...task,status:'admin'}]},ApiError));
+ assert.throws(()=>validatePlan({...empty(),schedule:[{...schedule,notes:'x'.repeat(501)}]},ApiError));
+});

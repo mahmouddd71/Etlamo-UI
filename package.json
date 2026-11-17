@@ -1,0 +1,20 @@
+{
+  "name": "weddo-web",
+  "version": "0.25.0",
+  "private": true,
+  "type": "module",
+  "description": "Weddo bilingual customer marketplace",
+  "scripts": {
+    "dev": "node scripts/server.mjs",
+    "start": "node scripts/server.mjs",
+    "build": "node scripts/build.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "check": "node scripts/check.mjs",
+    "backup": "node scripts/database.mjs backup",
+    "restore": "node scripts/database.mjs restore",
+    "mail:deliver": "node scripts/deliver-mail.mjs"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}
